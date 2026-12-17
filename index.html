@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF8F3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Compteur">
+<title>Compteur d'inventaire</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<style>
+:root{--paper:#FBF8F3;--ink:#2A211B;--muted:#8A7B6C;--line:#E2D8CA;--leather:#7A4A2B;--ok:#4E7A3E;--rust:#A4471F;--card:#fff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font-family:-apple-system,system-ui,Roboto,Helvetica,Arial,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.ecran{display:none;flex-direction:column;min-height:100vh;min-height:100dvh}
+.ecran.on{display:flex}
+h1{font:600 28px Georgia,serif;margin:22px 20px 4px}
+.sous{color:var(--muted);font-size:15px;line-height:1.45;margin:4px 20px 0}
+.btn{display:block;margin:12px 20px 0;height:54px;width:calc(100% - 40px);border-radius:14px;border:0;background:var(--ink);color:#fff;font:600 17px inherit;font-family:inherit;cursor:pointer}
+.btn.clair{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn.cuir{background:var(--leather)}
+.btn:disabled{opacity:.4}
+.bas{margin-top:auto;padding-bottom:20px}
+.puces{display:flex;flex-wrap:wrap;gap:8px;margin:16px 20px 0}
+.puces span{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:10px 15px;font-size:16px;cursor:pointer}
+.puces span.on{border-color:var(--leather);color:var(--leather);font-weight:600}
+input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;font-size:17px;background:#fff}
+.camera{position:relative;margin:10px 14px 0;border-radius:16px;overflow:hidden;background:#2b2621;height:34vh;max-height:300px}
+.camera video{width:100%;height:100%;object-fit:cover;display:block}
+.camera .visee{position:absolute;left:12%;right:12%;top:50%;height:2px;background:#E9A86A;box-shadow:0 0 10px #E9A86A}
+.camera .etat{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#E9DCC8;font-size:15px;text-align:center;padding:20px}
+.camera.pause video{opacity:.25}
+.flash{animation:flash .5s}
+@keyframes flash{from{box-shadow:inset 0 0 0 4px #7FB36A}to{box-shadow:inset 0 0 0 0 transparent}}
+.tete{display:flex;align-items:center;justify-content:space-between;padding:12px 20px 0}
+.tete b{font:600 22px Georgia,serif}
+.lien{color:var(--leather);font-weight:600;font-size:16px;background:none;border:0;cursor:pointer;padding:8px 0}
+.total{display:flex;justify-content:space-between;align-items:baseline;padding:10px 20px 6px}
+.total .n{font:600 40px Georgia,serif}
+.total small{color:var(--muted);font-size:14px}
+.dernier{margin:0 14px 8px;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:600;background:#EFE7DC;color:var(--muted)}
+.dernier.ok{background:#E3EEDD;color:var(--ok)}
+.dernier.ko{background:#F6E1D6;color:var(--rust)}
+.liste{padding:0 14px 120px}
+.ligne{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}
+.ligne img,.ligne .vide{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#F0E6DA;flex:none}
+.ligne .ref{flex:1;min-width:0;font-size:15px;font-weight:600}
+.ligne .ref small{display:block;color:var(--muted);font:12px Menlo,monospace;font-weight:400}
+.ligne .hors{color:var(--rust);font-size:12px;font-weight:600}
+.pas{display:flex;align-items:center;gap:8px}
+.pas button{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;color:var(--ink)}
+.pas b{min-width:22px;text-align:center;font-size:18px}
+.barre{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--paper) 30%);display:flex;gap:8px}
+.barre button{flex:1;height:50px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font:600 15px inherit;font-family:inherit;color:var(--ink)}
+.qr{margin:14px auto 6px;background:#fff;padding:14px;border-radius:14px;border:1px solid var(--line);width:min(86vw,360px)}
+.qr svg{width:100%;height:auto;display:block}
+.pages{display:flex;justify-content:center;gap:6px;margin:6px 0}
+.pages i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.pages i.on{background:var(--leather)}
+.recap{text-align:center;font-size:15px;line-height:1.5;padding:0 20px}
+.recap b{font:600 21px Georgia,serif;display:block}
+.carte{margin:16px 20px 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.45}
+.erreur{color:var(--rust);font-weight:600;margin:10px 20px 0;font-size:15px}
+</style>
+</head>
+<body>
+
+<!-- Accueil -->
+<section class="ecran" id="accueil">
+  <h1>Compteur d'inventaire</h1>
+  <p class="sous">Pour compter une zone en même temps que la tablette. Ce téléphone n'est relié à rien et ne garde aucune donnée client.</p>
+  <div class="carte" id="enCours" style="display:none"></div>
+  <div class="bas">
+    <button class="btn clair" id="reprendre" style="display:none" onclick="ouvrir('compter')">Reprendre le comptage</button>
+    <button class="btn" onclick="nouveau()">Nouveau comptage</button>
+  </div>
+</section>
+
+<!-- Zone -->
+<section class="ecran" id="zone">
+  <h1>Que comptez-vous ?</h1>
+  <p class="sous">Une zone par appareil : chaque pièce n'est comptée qu'une fois.</p>
+  <div class="puces" id="zones"></div>
+  <input class="champ" id="zoneAutre" placeholder="Autre zone" oninput="choisirZone(this.value, true)">
+  <div class="carte" id="etatListe">Sans liste, le téléphone n'affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n'est pas attendue.</div>
+  <div class="bas">
+    <button class="btn clair" onclick="lireListe()">Scanner la liste de la tablette</button>
+    <button class="btn" id="commencer" onclick="commencer()">Commencer à biper</button>
+  </div>
+</section>
+
+<!-- Lecture de la liste (QR de l'iPad) -->
+<section class="ecran" id="liste">
+  <div class="tete"><b>Liste de la tablette</b><button class="lien" onclick="arreterCamera();ouvrir('zone')">Annuler</button></div>
+  <div class="camera" id="camListe"><div class="etat">Ouverture de la caméra…</div></div>
+  <p class="sous" id="progresListe">Sur la tablette : Inventaire › Téléphone › Donner la liste à un téléphone.</p>
+  <p class="erreur" id="erreurListe"></p>
+</section>
+
+<!-- Comptage -->
+<section class="ecran" id="compter">
+  <div class="tete"><b id="titreZone">Zone</b><button class="lien" onclick="terminer()">Terminer</button></div>
+  <div class="camera" id="camCompte" onclick="basculerPause()"><div class="visee"></div><div class="etat" id="etatCam">Ouverture de la caméra…</div></div>
+  <div class="total"><span class="n" id="nPieces">0</span><small id="nRefs">0 référence</small></div>
+  <div class="dernier" id="dernier">Présentez le code-barres de chaque pièce.</div>
+  <div class="liste" id="lignes"></div>
+  <div class="barre">
+    <button onclick="annulerDernier()">↶ Dernier bip</button>
+    <button onclick="saisir()">⌨ Saisir un EAN</button>
+  </div>
+</section>
+
+<!-- Fin : QR pour l'iPad -->
+<section class="ecran" id="fin">
+  <div class="tete"><b>Donner à la tablette</b><button class="lien" onclick="ouvrir('compter')">Retour</button></div>
+  <div class="qr" id="qr"></div>
+  <div class="pages" id="pagesQr"></div>
+  <div class="recap" id="recap"></div>
+  <div class="bas">
+    <button class="btn cuir" onclick="effacer()">La tablette l'a lu : effacer d'ici</button>
+  </div>
+</section>
+
+<script type="module">
+const CLE = 'carnet-compteur-v1';
+const PAR_QR = 50;
+const ZONES = ['Vitrine', 'Réserve', 'Tiroirs', 'Présentoir montres'];
+const FORMATS_ARTICLE = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+let etat = charger();
+let Detecteur = null, flux = null, boucle = null, enPause = false, vus = {}, pagesListe = {}, minuteurQr = null;
+
+function charger() {
+  try { return JSON.parse(localStorage.getItem(CLE)) || vide(); } catch (e) { return vide(); }
+}
+function vide() { return { id: '', zone: '', titre: '', liste: {}, lignes: [], bips: [], actif: false }; }
+function garder() { localStorage.setItem(CLE, JSON.stringify(etat)); }
+function $(id) { return document.getElementById(id); }
+function ascii(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/[|;]/g, ' ').trim(); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+window.ouvrir = function (nom) {
+  document.querySelectorAll('.ecran').forEach(e => e.classList.toggle('on', e.id === nom));
+  if (nom === 'accueil') afficherAccueil();
+  if (nom === 'zone') afficherZone();
+  if (nom === 'compter') { afficherLignes(); demarrerCamera('camCompte', FORMATS_ARTICLE, bip); }
+  if (nom !== 'fin' && minuteurQr) { clearInterval(minuteurQr); minuteurQr = null; }
+};
+
+// Accueil
+function afficherAccueil() {
+  const n = pieces();
+  $('reprendre').style.display = etat.actif ? 'block' : 'none';
+  $('enCours').style.display = etat.actif ? 'block' : 'none';
+  $('enCours').innerHTML = etat.actif ? `<b>Comptage en cours · ${esc(etat.zone)}</b><br>${n} pièce${n > 1 ? 's' : ''} · ${etat.lignes.length} référence${etat.lignes.length > 1 ? 's' : ''}` : '';
+}
+window.nouveau = function () {
+  if (etat.actif && pieces() > 0 && !confirm('Un comptage n’a pas été donné à la tablette. Le remplacer ?')) return;
+  etat = vide();
+  garder();
+  ouvrir('zone');
+};
+
+// Zone
+function afficherZone() {
+  $('zones').innerHTML = ZONES.map(z => `<span class="${z === etat.zone ? 'on' : ''}" onclick="choisirZone('${z}')">${z}</span>`).join('');
+  const n = Object.keys(etat.liste).length;
+  $('etatListe').innerHTML = n
+    ? `<b style="color:var(--ok)">✓ Liste reçue : ${esc(etat.titre || 'inventaire')}</b><br>${n} référence${n > 1 ? 's' : ''} attendue${n > 1 ? 's' : ''}.`
+    : 'Sans liste, le téléphone n’affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n’est pas attendue.';
+  $('commencer').disabled = !etat.zone;
+}
+window.choisirZone = function (z, libre) {
+  etat.zone = z.trim();
+  if (!libre) $('zoneAutre').value = '';
+  garder();
+  afficherZone();
+};
+window.commencer = function () {
+  if (!etat.zone) return;
+  etat.actif = true;
+  if (!etat.id) etat.id = Math.random().toString(36).slice(2, 8).toUpperCase();
+  garder();
+  ouvrir('compter');
+};
+
+// Liste de la tablette
+window.lireListe = function () {
+  pagesListe = {};
+  $('erreurListe').textContent = '';
+  ouvrir('liste');
+  demarrerCamera('camListe', ['qr_code'], texte => {
+    const p = lirePage(texte);
+    if (!p) return;
+    if (p.type !== 'L') { $('erreurListe').textContent = 'Ce QR code n’est pas la liste de la tablette.'; return; }
+    if (pagesListe._id !== p.id) pagesListe = { _id: p.id };
+    pagesListe[p.n] = p;
+    const recues = Object.keys(pagesListe).length - 1;
+    $('progresListe').textContent = p.total > 1 ? `QR code ${recues} sur ${p.total} lu${recues > 1 ? 's' : ''}…` : 'Liste lue.';
+    if (recues < p.total) return;
+    etat.liste = {};
+    for (let i = 1; i <= p.total; i++) pagesListe[i].lignes.forEach(l => { if (l[0]) etat.liste[l[0]] = l[1] || ''; });
+    etat.titre = p.titre;
+    garder();
+    retour(true);
+    arreterCamera();
+    ouvrir('zone');
+  });
+};
+function lirePage(texte) {
+  const lignes = String(texte).replace(/\r/g, '').split('\n').filter(Boolean);
+  const t = (lignes[0] || '').split('|');
+  if (t.length < 6 || t[0] !== 'CARNET') return null;
+  return { type: t[1], id: t[2], n: +t[3], total: +t[4], titre: t[5], lignes: lignes.slice(1).map(l => l.split(';')) };
+}
+
+// Caméra
+async function chargerDetecteur() {
+  if (Detecteur) return Detecteur;
+  if ('BarcodeDetector' in window) {
+    try {
+      const f = await window.BarcodeDetector.getSupportedFormats();
+      if (f.includes('ean_13') && f.includes('qr_code')) return (Detecteur = window.BarcodeDetector);
+    } catch (e) { /* ponyfill */ }
+  }
+  const m = await import('https://fastly.jsdelivr.net/npm/barcode-detector@2/dist/es/pure.min.js');
+  return (Detecteur = m.BarcodeDetector);
+}
+async function demarrerCamera(idBoite, formats, surCode) {
+  arreterCamera();
+  const boite = $(idBoite);
+  let etatCam = boite.querySelector('.etat');
+  try {
+    const D = await chargerDetecteur();
+    const detecteur = new D({ formats });
+    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    let video = boite.querySelector('video');
+    if (!video) { video = document.createElement('video'); video.setAttribute('playsinline', ''); video.muted = true; boite.prepend(video); }
+    video.srcObject = flux;
+    await video.play();
+    etatCam.textContent = '';
+    let occupe = false;
+    boucle = setInterval(async () => {
+      if (occupe || enPause || video.readyState < 2) return;
+      occupe = true;
+      try {
+        const codes = await detecteur.detect(video);
+        codes.forEach(c => c.rawValue && surCode(c.rawValue, c.format));
+      } catch (e) { /* image suivante */ }
+      occupe = false;
+    }, 140);
+  } catch (e) {
+    etatCam.textContent = 'Caméra indisponible : autorisez la caméra pour ce site, puis rechargez la page.';
+  }
+}
+function arreterCamera() {
+  if (boucle) clearInterval(boucle);
+  boucle = null;
+  if (flux) flux.getTracks().forEach(t => t.stop());
+  flux = null;
+}
+window.arreterCamera = arreterCamera;
+window.basculerPause = function () {
+  enPause = !enPause;
+  $('camCompte').classList.toggle('pause', enPause);
+  $('etatCam').textContent = enPause ? 'En pause · touchez pour reprendre' : '';
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) arreterCamera();
+  else if ($('compter').classList.contains('on')) demarrerCamera('camCompte', FORMATS_ARTICLE, bip);
+});
+
+// Comptage
+function pieces() { return etat.lignes.reduce((s, l) => s + l.q, 0); }
+function bip(code) {
+  const ean = String(code).replace(/\D/g, '');
+  if (ean.length < 8 || ean.length > 14) return;
+  const maintenant = Date.now();
+  const avant = vus[ean] || 0;
+  vus[ean] = maintenant;
+  if (maintenant - avant < 900) return; // même étiquette encore sous la caméra
+  ajouter(ean, 1);
+}
+function ajouter(ean, n) {
+  let i = etat.lignes.findIndex(l => l.ean === ean);
+  let ligne = i >= 0 ? etat.lignes.splice(i, 1)[0] : { ean, q: 0 };
+  ligne.q += n;
+  etat.lignes.unshift(ligne);
+  etat.bips.push(ean);
+  garder();
+  const ref = etat.liste[ean];
+  const attendu = !Object.keys(etat.liste).length || ref !== undefined;
+  const d = $('dernier');
+  d.className = 'dernier ' + (attendu ? 'ok' : 'ko');
+  d.textContent = (ref || ean) + ' · ' + ligne.q + (ligne.q === 1 ? 're' : 'e') + ' pièce' + (attendu ? '' : ' · pas dans la liste (comptée quand même)');
+  retour(attendu);
+  $('camCompte').classList.remove('flash'); void $('camCompte').offsetWidth; $('camCompte').classList.add('flash');
+  afficherLignes();
+}
+window.pas = function (ean, d) {
+  const i = etat.lignes.findIndex(l => l.ean === ean);
+  if (i < 0) return;
+  etat.lignes[i].q = Math.max(0, etat.lignes[i].q + d);
+  if (d > 0) etat.bips.push(ean);
+  else { const j = etat.bips.lastIndexOf(ean); if (j >= 0) etat.bips.splice(j, 1); }
+  if (!etat.lignes[i].q) etat.lignes.splice(i, 1);
+  garder();
+  afficherLignes();
+};
+window.annulerDernier = function () {
+  const ean = etat.bips.pop();
+  if (!ean) return;
+  const i = etat.lignes.findIndex(l => l.ean === ean);
+  if (i >= 0) { etat.lignes[i].q--; if (!etat.lignes[i].q) etat.lignes.splice(i, 1); }
+  garder();
+  $('dernier').className = 'dernier';
+  $('dernier').textContent = 'Dernier bip annulé : ' + (etat.liste[ean] || ean);
+  afficherLignes();
+};
+window.saisir = function () {
+  const v = prompt('EAN de la pièce (chiffres sous le code-barres)');
+  const ean = String(v || '').replace(/\D/g, '');
+  if (ean.length >= 8) ajouter(ean, 1);
+};
+function photo(ref) {
+  const r = String(ref || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (r.length < 4) return '<span class="vide"></span>';
+  return `<img loading="lazy" src="https://fossil.scene7.com/is/image/FossilPartners/${r}_main?wid=120&hei=120" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'vide'}))">`;
+}
+function afficherLignes() {
+  $('titreZone').textContent = etat.zone || 'Zone';
+  const n = pieces();
+  $('nPieces').textContent = n;
+  $('nRefs').textContent = etat.lignes.length + ' référence' + (etat.lignes.length > 1 ? 's' : '') + (etat.titre ? ' · ' + etat.titre : '');
+  const avecListe = Object.keys(etat.liste).length > 0;
+  $('lignes').innerHTML = etat.lignes.map(l => {
+    const ref = etat.liste[l.ean];
+    const hors = avecListe && ref === undefined;
+    return `<div class="ligne">${photo(ref)}<div class="ref">${esc(ref || l.ean)}<small>${ref ? l.ean : ''}</small>${hors ? '<span class="hors">Pas dans la liste</span>' : ''}</div>
+      <div class="pas"><button onclick="pas('${l.ean}',-1)">−</button><b>${l.q}</b><button onclick="pas('${l.ean}',1)">+</button></div></div>`;
+  }).join('');
+}
+let audio = null;
+function retour(bon) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = bon ? 1320 : 330;
+    g.gain.setValueAtTime(0.18, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (bon ? 0.12 : 0.35));
+    o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + (bon ? 0.12 : 0.35));
+  } catch (e) { /* sans son */ }
+  if (navigator.vibrate) navigator.vibrate(bon ? 40 : [80, 60, 80]);
+}
+
+// Fin : QR codes pour la tablette
+window.terminer = function () {
+  if (!pieces()) { alert('Aucune pièce comptée.'); return; }
+  arreterCamera();
+  const lignes = etat.lignes.filter(l => l.q > 0);
+  const morceaux = [];
+  for (let i = 0; i < lignes.length; i += PAR_QR) morceaux.push(lignes.slice(i, i + PAR_QR));
+  const textes = morceaux.map((m, i) => [`CARNET|C|${etat.id}|${i + 1}|${morceaux.length}|${ascii(etat.zone)}`]
+    .concat(m.map(l => `${l.ean};${l.q};${ascii(etat.liste[l.ean] || '')}`)).join('\n'));
+  const svgs = textes.map(t => {
+    const qr = qrcode(0, 'L');
+    qr.addData(t, 'Byte');
+    qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  });
+  let k = 0;
+  const montrer = () => {
+    $('qr').innerHTML = svgs[k];
+    $('pagesQr').innerHTML = svgs.length > 1 ? svgs.map((_, i) => `<i class="${i === k ? 'on' : ''}"></i>`).join('') : '';
+    k = (k + 1) % svgs.length;
+  };
+  montrer();
+  if (minuteurQr) clearInterval(minuteurQr);
+  if (svgs.length > 1) minuteurQr = setInterval(montrer, 1400);
+  const n = pieces();
+  $('recap').innerHTML = `<b>${esc(etat.zone)} · ${n} pièce${n > 1 ? 's' : ''}</b>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${svgs.length > 1 ? ' · ' + svgs.length + ' QR codes qui défilent' : ''}<br>` +
+    '<span style="color:var(--muted);font-size:13px">Sur la tablette : Inventaire › Téléphone › Ajouter le comptage d’un téléphone</span>';
+  ouvrir('fin');
+};
+window.effacer = function () {
+  if (!confirm('La tablette a bien ajouté ce comptage ? Il sera effacé de ce téléphone.')) return;
+  etat = vide();
+  garder();
+  ouvrir('accueil');
+};
+
+ouvrir('accueil');
+</script>
+</body>
+</html>
