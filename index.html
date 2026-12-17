@@ -80,10 +80,8 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 
 <!-- Zone -->
 <section class="ecran" id="zone">
-  <h1>Que comptez-vous ?</h1>
-  <p class="sous">Une zone par appareil : chaque pièce n'est comptée qu'une fois.</p>
-  <div class="puces" id="zones"></div>
-  <input class="champ" id="zoneAutre" placeholder="Autre zone" oninput="choisirZone(this.value, true)">
+  <h1>Nouveau comptage</h1>
+  <p class="sous">Répartissez-vous les pièces à l'oral : une pièce bipée sur deux appareils est comptée deux fois.</p>
   <div class="carte" id="etatListe">Sans liste, le téléphone n'affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n'est pas attendue.</div>
   <div class="bas">
     <button class="btn clair" onclick="lireListe()">Scanner la liste de la tablette</button>
@@ -101,7 +99,7 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 
 <!-- Comptage -->
 <section class="ecran" id="compter">
-  <div class="tete"><b id="titreZone">Zone</b><button class="lien" onclick="terminer()">Terminer</button></div>
+  <div class="tete"><b id="titreZone">Comptage</b><button class="lien" onclick="terminer()">Terminer</button></div>
   <div class="camera" id="camCompte" onclick="basculerPause()"><div class="visee"></div><div class="etat" id="etatCam">Ouverture de la caméra…</div></div>
   <div class="total"><span class="n" id="nPieces">0</span><small id="nRefs">0 référence</small></div>
   <div class="dernier" id="dernier">Présentez le code-barres de chaque pièce.</div>
@@ -126,7 +124,6 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 <script type="module">
 const CLE = 'carnet-compteur-v1';
 const PAR_QR = 50;
-const ZONES = ['Vitrine', 'Réserve', 'Tiroirs', 'Présentoir montres'];
 const FORMATS_ARTICLE = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
 let etat = charger();
 let Detecteur = null, flux = null, boucle = null, enPause = false, vus = {}, pagesListe = {}, minuteurQr = null;
@@ -153,7 +150,7 @@ function afficherAccueil() {
   const n = pieces();
   $('reprendre').style.display = etat.actif ? 'block' : 'none';
   $('enCours').style.display = etat.actif ? 'block' : 'none';
-  $('enCours').innerHTML = etat.actif ? `<b>Comptage en cours · ${esc(etat.zone)}</b><br>${n} pièce${n > 1 ? 's' : ''} · ${etat.lignes.length} référence${etat.lignes.length > 1 ? 's' : ''}` : '';
+  $('enCours').innerHTML = etat.actif ? `<b>Comptage en cours${etat.titre ? ' · ' + esc(etat.titre) : ''}</b><br>${n} pièce${n > 1 ? 's' : ''} · ${etat.lignes.length} référence${etat.lignes.length > 1 ? 's' : ''}` : '';
 }
 window.nouveau = function () {
   if (etat.actif && pieces() > 0 && !confirm('Un comptage n’a pas été donné à la tablette. Le remplacer ?')) return;
@@ -164,21 +161,12 @@ window.nouveau = function () {
 
 // Zone
 function afficherZone() {
-  $('zones').innerHTML = ZONES.map(z => `<span class="${z === etat.zone ? 'on' : ''}" onclick="choisirZone('${z}')">${z}</span>`).join('');
   const n = Object.keys(etat.liste).length;
   $('etatListe').innerHTML = n
     ? `<b style="color:var(--ok)">✓ Liste reçue : ${esc(etat.titre || 'inventaire')}</b><br>${n} référence${n > 1 ? 's' : ''} attendue${n > 1 ? 's' : ''}.`
     : 'Sans liste, le téléphone n’affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n’est pas attendue.';
-  $('commencer').disabled = !etat.zone;
 }
-window.choisirZone = function (z, libre) {
-  etat.zone = z.trim();
-  if (!libre) $('zoneAutre').value = '';
-  garder();
-  afficherZone();
-};
 window.commencer = function () {
-  if (!etat.zone) return;
   etat.actif = true;
   if (!etat.id) etat.id = Math.random().toString(36).slice(2, 8).toUpperCase();
   garder();
@@ -329,7 +317,7 @@ function photo(ref) {
   return `<img loading="lazy" src="https://fossil.scene7.com/is/image/FossilPartners/${r}_main?wid=120&hei=120" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'vide'}))">`;
 }
 function afficherLignes() {
-  $('titreZone').textContent = etat.zone || 'Zone';
+  $('titreZone').textContent = etat.titre || 'Comptage';
   const n = pieces();
   $('nPieces').textContent = n;
   $('nRefs').textContent = etat.lignes.length + ' référence' + (etat.lignes.length > 1 ? 's' : '') + (etat.titre ? ' · ' + etat.titre : '');
@@ -362,7 +350,7 @@ window.terminer = function () {
   const lignes = etat.lignes.filter(l => l.q > 0);
   const morceaux = [];
   for (let i = 0; i < lignes.length; i += PAR_QR) morceaux.push(lignes.slice(i, i + PAR_QR));
-  const textes = morceaux.map((m, i) => [`CARNET|C|${etat.id}|${i + 1}|${morceaux.length}|${ascii(etat.zone)}`]
+  const textes = morceaux.map((m, i) => [`CARNET|C|${etat.id}|${i + 1}|${morceaux.length}|`]
     .concat(m.map(l => `${l.ean};${l.q};${ascii(etat.liste[l.ean] || '')}`)).join('\n'));
   const svgs = textes.map(t => {
     const qr = qrcode(0, 'L');
@@ -380,7 +368,7 @@ window.terminer = function () {
   if (minuteurQr) clearInterval(minuteurQr);
   if (svgs.length > 1) minuteurQr = setInterval(montrer, 1400);
   const n = pieces();
-  $('recap').innerHTML = `<b>${esc(etat.zone)} · ${n} pièce${n > 1 ? 's' : ''}</b>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${svgs.length > 1 ? ' · ' + svgs.length + ' QR codes qui défilent' : ''}<br>` +
+  $('recap').innerHTML = `<b>${n} pièce${n > 1 ? 's' : ''}</b>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${svgs.length > 1 ? ' · ' + svgs.length + ' QR codes qui défilent' : ''}<br>` +
     '<span style="color:var(--muted);font-size:13px">Sur la tablette : Inventaire › Téléphone › Ajouter le comptage d’un téléphone</span>';
   ouvrir('fin');
 };
