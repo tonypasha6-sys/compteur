@@ -333,14 +333,18 @@ let audio = null;
 function retour(bon) {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = bon ? 1320 : 330;
-    g.gain.setValueAtTime(0.18, audio.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (bon ? 0.12 : 0.35));
+    if (audio.state === 'suspended') audio.resume();
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    const duree = bon ? 0.07 : 0.35;
+    o.type = 'square';
+    o.frequency.value = bon ? 2700 : 330;
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.setValueAtTime(0.5, t + duree - 0.01);
+    g.gain.linearRampToValueAtTime(0.0001, t + duree);
     o.connect(g); g.connect(audio.destination);
-    o.start(); o.stop(audio.currentTime + (bon ? 0.12 : 0.35));
+    o.start(t); o.stop(t + duree);
   } catch (e) { /* sans son */ }
-  if (navigator.vibrate) navigator.vibrate(bon ? 40 : [80, 60, 80]);
+  if (navigator.vibrate) navigator.vibrate(bon ? 200 : [150, 80, 150]);
 }
 
 // Fin : QR codes pour la tablette
