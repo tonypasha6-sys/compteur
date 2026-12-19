@@ -72,8 +72,8 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 
 <!-- Accueil -->
 <section class="ecran" id="accueil">
-  <h1>Compteur d'inventaire</h1>
-  <p class="sous">Pour compter une zone en même temps que la tablette. Ce téléphone n'est relié à rien et ne garde aucune donnée client.</p>
+  <h1>Compteur</h1>
+  <p class="sous">Pour biper avec la tablette : un inventaire ou un colis reçu. Ce téléphone n'est relié à rien et ne garde aucune donnée client.</p>
   <div class="carte" id="enCours" style="display:none"></div>
   <div class="bas">
     <button class="btn clair" id="reprendre" style="display:none" onclick="ouvrir('compter')">Reprendre le comptage</button>
@@ -85,9 +85,9 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 <section class="ecran" id="zone">
   <h1>Nouveau comptage</h1>
   <p class="sous">Répartissez-vous les pièces à l'oral : une pièce bipée sur deux appareils est comptée deux fois.</p>
-  <div class="carte" id="etatListe">Sans liste, le téléphone n'affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n'est pas attendue.</div>
+  <div class="carte" id="etatListe"></div>
   <div class="bas">
-    <button class="btn clair" onclick="lireListe()">Scanner la liste de la tablette</button>
+    <button class="btn clair" onclick="lireListe()">Scanner le QR de la tablette</button>
     <button class="btn" id="commencer" onclick="commencer()">Commencer à biper</button>
   </div>
 </section>
@@ -96,7 +96,7 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 <section class="ecran" id="liste">
   <div class="tete"><b>Liste de la tablette</b><button class="lien" onclick="arreterCamera();ouvrir('zone')">Annuler</button></div>
   <div class="camera" id="camListe"><div class="etat">Ouverture de la caméra…</div></div>
-  <p class="sous" id="progresListe">Sur la tablette : Inventaire › Téléphone › Donner la liste à un téléphone.</p>
+  <p class="sous" id="progresListe">Inventaire : Téléphone › Donner la liste à un téléphone. Colis reçu : dans le contrôle du colis, « Biper avec un téléphone ».</p>
   <p class="erreur" id="erreurListe"></p>
 </section>
 
@@ -134,7 +134,8 @@ let Detecteur = null, flux = null, boucle = null, enPause = false, vus = {}, pag
 function charger() {
   try { return JSON.parse(localStorage.getItem(CLE)) || vide(); } catch (e) { return vide(); }
 }
-function vide() { return { id: '', zone: '', titre: '', liste: {}, lignes: [], bips: [], actif: false }; }
+function vide() { return { id: '', zone: '', titre: '', liste: {}, lignes: [], bips: [], actif: false, mode: '', hu: '', attendu: 0 }; }
+function arrivage() { return etat.mode === 'arrivage'; }
 function garder() { localStorage.setItem(CLE, JSON.stringify(etat)); }
 function $(id) { return document.getElementById(id); }
 function ascii(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/[|;]/g, ' ').trim(); }
@@ -167,7 +168,7 @@ function afficherZone() {
   const n = Object.keys(etat.liste).length;
   $('etatListe').innerHTML = n
     ? `<b style="color:var(--ok)">✓ Liste reçue : ${esc(etat.titre || 'inventaire')}</b><br>${n} référence${n > 1 ? 's' : ''} attendue${n > 1 ? 's' : ''}.`
-    : 'Sans liste, le téléphone n’affiche que les EAN. Avec la liste de la tablette : références, photos, et alerte si une pièce n’est pas attendue.';
+    : '<b>Inventaire :</b> la liste de la tablette (facultative) affiche références et photos, et signale les pièces non attendues.<br><b>Colis reçu :</b> scannez le QR affiché dans le contrôle du colis, sur la tablette.';
 }
 window.commencer = function () {
   etat.actif = true;
@@ -184,7 +185,21 @@ window.lireListe = function () {
   demarrerCamera('camListe', ['qr_code'], texte => {
     const p = lirePage(texte);
     if (!p) return;
-    if (p.type !== 'L') { $('erreurListe').textContent = 'Ce QR code n’est pas la liste de la tablette.'; return; }
+    if (p.type === 'A') {
+      const n = parseInt((p.lignes[0] || [])[0], 10);
+      etat = vide();
+      etat.mode = 'arrivage';
+      etat.hu = p.titre;
+      etat.attendu = n > 0 ? n : 0;
+      etat.titre = p.titre ? 'Colis ' + p.titre : 'Colis reçu';
+      etat.id = p.id + '.' + Math.random().toString(36).slice(2, 6).toUpperCase();
+      garder();
+      retour(true);
+      arreterCamera();
+      commencer();
+      return;
+    }
+    if (p.type !== 'L') { $('erreurListe').textContent = 'Ce QR code n’est pas celui de la tablette.'; return; }
     if (pagesListe._id !== p.id) pagesListe = { _id: p.id };
     pagesListe[p.n] = p;
     const recues = Object.keys(pagesListe).length - 1;
@@ -369,6 +384,11 @@ function ajouter(ean, n) {
   const d = $('dernier');
   d.className = 'dernier ' + (attendu ? 'ok' : 'ko');
   d.textContent = (ref || ean) + ' · ' + ligne.q + (ligne.q === 1 ? 're' : 'e') + ' pièce' + (attendu ? '' : ' · pas dans la liste (comptée quand même)');
+  if (arrivage() && etat.attendu) {
+    const n = pieces();
+    if (n === etat.attendu) { d.className = 'dernier ok'; d.textContent = '✓ Compte bon : ' + n + ' pièces. Touchez « Terminer ».'; }
+    else if (n > etat.attendu) { d.className = 'dernier ko'; d.textContent += ' · ' + n + ' pièces pour ' + etat.attendu + ' attendues'; }
+  }
   retour(attendu);
   $('camCompte').classList.remove('flash'); void $('camCompte').offsetWidth; $('camCompte').classList.add('flash');
   afficherLignes();
@@ -406,7 +426,7 @@ function photo(ref) {
 function afficherLignes() {
   $('titreZone').textContent = etat.titre || 'Comptage';
   const n = pieces();
-  $('nPieces').textContent = n;
+  $('nPieces').textContent = arrivage() && etat.attendu ? n + ' / ' + etat.attendu : n;
   $('nRefs').textContent = etat.lignes.length + ' référence' + (etat.lignes.length > 1 ? 's' : '') + (etat.titre ? ' · ' + etat.titre : '');
   const avecListe = Object.keys(etat.liste).length > 0;
   $('lignes').innerHTML = etat.lignes.map(l => {
@@ -441,7 +461,9 @@ window.terminer = function () {
   const lignes = etat.lignes.filter(l => l.q > 0);
   const morceaux = [];
   for (let i = 0; i < lignes.length; i += PAR_QR) morceaux.push(lignes.slice(i, i + PAR_QR));
-  const textes = morceaux.map((m, i) => [`CARNET|C|${etat.id}|${i + 1}|${morceaux.length}|`]
+  const type = arrivage() ? 'R' : 'C';
+  const titre = arrivage() ? ascii(etat.hu) : '';
+  const textes = morceaux.map((m, i) => [`CARNET|${type}|${etat.id}|${i + 1}|${morceaux.length}|${titre}`]
     .concat(m.map(l => `${l.ean};${l.q};${ascii(etat.liste[l.ean] || '')}`)).join('\n'));
   const svgs = textes.map(t => {
     const qr = qrcode(0, 'L');
@@ -460,7 +482,10 @@ window.terminer = function () {
   if (svgs.length > 1) minuteurQr = setInterval(montrer, 1400);
   const n = pieces();
   $('recap').innerHTML = `<b>${n} pièce${n > 1 ? 's' : ''}</b>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${svgs.length > 1 ? ' · ' + svgs.length + ' QR codes qui défilent' : ''}<br>` +
-    '<span style="color:var(--muted);font-size:13px">Sur la tablette : Inventaire › Téléphone › Ajouter le comptage d’un téléphone</span>';
+    (arrivage() && etat.attendu && n !== etat.attendu ? `<span style="color:var(--rust);font-weight:600">${etat.attendu} pièces attendues</span><br>` : '') +
+    (arrivage()
+      ? '<span style="color:var(--muted);font-size:13px">Sur la tablette : « Lire le QR code du téléphone », dans le contrôle du colis</span>'
+      : '<span style="color:var(--muted);font-size:13px">Sur la tablette : Inventaire › Téléphone › Ajouter le comptage d’un téléphone</span>');
   ouvrir('fin');
 };
 window.effacer = function () {
