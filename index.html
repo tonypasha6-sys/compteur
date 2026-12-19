@@ -32,6 +32,9 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
 .camera .visee{position:absolute;left:12%;right:12%;top:50%;height:2px;background:#E9A86A;box-shadow:0 0 10px #E9A86A}
 .camera .etat{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#E9DCC8;font-size:15px;text-align:center;padding:20px}
 .camera.pause video{opacity:.25}
+.camera .outils{position:absolute;right:8px;bottom:8px;display:flex;gap:8px;z-index:2}
+.camera .outils button{height:40px;min-width:48px;padding:0 13px;border-radius:20px;border:0;background:rgba(0,0,0,.55);color:#fff;font:600 15px inherit;font-family:inherit}
+.camera .outils button.on{background:#E9A86A;color:#2b2621}
 .flash{animation:flash .5s}
 @keyframes flash{from{box-shadow:inset 0 0 0 4px #7FB36A}to{box-shadow:inset 0 0 0 0 transparent}}
 .tete{display:flex;align-items:center;justify-content:space-between;padding:12px 20px 0}
@@ -102,7 +105,7 @@ input.champ{display:block;margin:12px 20px 0;width:calc(100% - 40px);height:50px
   <div class="tete"><b id="titreZone">Comptage</b><button class="lien" onclick="terminer()">Terminer</button></div>
   <div class="camera" id="camCompte" onclick="basculerPause()"><div class="visee"></div><div class="etat" id="etatCam">Ouverture de la caméra…</div></div>
   <div class="total"><span class="n" id="nPieces">0</span><small id="nRefs">0 référence</small></div>
-  <div class="dernier" id="dernier">Présentez le code-barres de chaque pièce.</div>
+  <div class="dernier" id="dernier">Présentez le code-barres de chaque pièce, téléphone à 15–20 cm de l’étiquette.</div>
   <div class="liste" id="lignes"></div>
   <div class="barre">
     <button onclick="annulerDernier()">↶ Dernier bip</button>
@@ -215,19 +218,62 @@ async function chargerDetecteur() {
   const m = await import('https://fastly.jsdelivr.net/npm/barcode-detector@2/dist/es/pure.min.js');
   return (Detecteur = m.BarcodeDetector);
 }
+// Réglages de caméra gardés sur ce téléphone : caméra arrière choisie, zoom.
+const PREF_CAM = 'carnet-compteur-camera';
+const ANDROID = /Android/i.test(navigator.userAgent);
+function prefCam() { try { return JSON.parse(localStorage.getItem(PREF_CAM)) || {}; } catch (e) { return {}; } }
+function garderPrefCam(p) { localStorage.setItem(PREF_CAM, JSON.stringify(Object.assign(prefCam(), p))); }
+function ouvrirFlux(camera) {
+  const video = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (camera) video.deviceId = { exact: camera }; else video.facingMode = 'environment';
+  return navigator.mediaDevices.getUserMedia({ video, audio: false });
+}
+// Les Galaxy ont plusieurs caméras arrière ; le grand-angle et la macro ne font pas la mise au point.
+// Sur Android, la principale est la caméra arrière au plus petit numéro (« camera2 0, facing back »).
+async function camerasArriere() {
+  try {
+    const toutes = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+    const numero = d => { const m = d.label.match(/(\d+)/); return m ? +m[1] : 99; };
+    return toutes.filter(d => /back|rear|arri|environment|r[üu]ck/i.test(d.label)).sort((a, b) => numero(a) - numero(b));
+  } catch (e) { return []; }
+}
+function cameraActuelle() {
+  const piste = flux && flux.getVideoTracks()[0];
+  return piste && piste.getSettings ? piste.getSettings().deviceId : '';
+}
+// Mise au point continue et zoom quand le téléphone les propose (sans effet ailleurs).
+async function reglerPiste(zoom) {
+  const piste = flux.getVideoTracks()[0];
+  const caps = piste.getCapabilities ? piste.getCapabilities() : {};
+  const voulu = {};
+  if ((caps.focusMode || []).includes('continuous')) voulu.focusMode = 'continuous';
+  if (caps.zoom && zoom) voulu.zoom = Math.min(Math.max(zoom, caps.zoom.min || 1), caps.zoom.max);
+  if (Object.keys(voulu).length) { try { await piste.applyConstraints({ advanced: [voulu] }); } catch (e) { /* réglage refusé */ } }
+  return caps;
+}
 async function demarrerCamera(idBoite, formats, surCode) {
   arreterCamera();
   const boite = $(idBoite);
   let etatCam = boite.querySelector('.etat');
+  const comptage = idBoite === 'camCompte';
+  const pref = prefCam();
   try {
     const D = await chargerDetecteur();
     const detecteur = new D({ formats });
-    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    flux = await (pref.camera ? ouvrirFlux(pref.camera).catch(() => ouvrirFlux('')) : ouvrirFlux(''));
+    const arriere = await camerasArriere();
+    if (ANDROID && !pref.camera && arriere.length > 1 && cameraActuelle() !== arriere[0].deviceId) {
+      flux.getTracks().forEach(t => t.stop());
+      flux = await ouvrirFlux(arriere[0].deviceId).catch(() => ouvrirFlux(''));
+    }
+    const zoom = comptage ? (pref.zoom || (ANDROID ? 2 : 1)) : 1;
+    const caps = await reglerPiste(zoom);
     let video = boite.querySelector('video');
     if (!video) { video = document.createElement('video'); video.setAttribute('playsinline', ''); video.muted = true; boite.prepend(video); }
     video.srcObject = flux;
     await video.play();
     etatCam.textContent = '';
+    if (comptage) outilsCamera(boite, caps, zoom, arriere);
     let occupe = false;
     boucle = setInterval(async () => {
       if (occupe || enPause || video.readyState < 2) return;
@@ -241,6 +287,47 @@ async function demarrerCamera(idBoite, formats, surCode) {
   } catch (e) {
     etatCam.textContent = 'Caméra indisponible : autorisez la caméra pour ce site, puis rechargez la page.';
   }
+}
+// Boutons sur l'image : zoom ×1/×2, lampe, caméra suivante (si le téléphone en a plusieurs à l'arrière).
+function outilsCamera(boite, caps, zoom, arriere) {
+  const ancien = boite.querySelector('.outils');
+  if (ancien) ancien.remove();
+  const outils = document.createElement('div');
+  outils.className = 'outils';
+  outils.addEventListener('click', e => e.stopPropagation());
+  const bouton = (texte, action) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = texte;
+    b.addEventListener('click', action);
+    outils.appendChild(b);
+    return b;
+  };
+  if (caps.zoom && caps.zoom.max >= 1.5) {
+    let actuel = zoom >= 1.5 ? 2 : 1;
+    const b = bouton('×' + actuel, async () => {
+      actuel = actuel === 2 ? 1 : 2;
+      b.textContent = '×' + actuel;
+      garderPrefCam({ zoom: actuel });
+      await reglerPiste(actuel);
+    });
+  }
+  if (caps.torch) {
+    let allumee = false;
+    const b = bouton('Lampe', async () => {
+      allumee = !allumee;
+      b.classList.toggle('on', allumee);
+      try { await flux.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: allumee }] }); } catch (e) { /* lampe indisponible */ }
+    });
+  }
+  if (arriere.length > 1) {
+    bouton('Caméra', () => {
+      const i = arriere.findIndex(d => d.deviceId === cameraActuelle());
+      garderPrefCam({ camera: arriere[(i + 1) % arriere.length].deviceId });
+      demarrerCamera('camCompte', FORMATS_ARTICLE, bip);
+    });
+  }
+  if (outils.children.length) boite.appendChild(outils);
 }
 function arreterCamera() {
   if (boucle) clearInterval(boucle);
